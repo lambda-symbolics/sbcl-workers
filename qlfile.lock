@@ -1,0 +1,28 @@
+("quicklisp" .
+ (:class qlot/source/dist:source-dist
+  :initargs (:distribution "https://beta.quicklisp.org/dist/quicklisp.txt" :%version :latest)
+  :version "2026-01-01"))
+("bordeaux-threads" .
+ (:class qlot/source/ql:source-ql
+  :initargs (:%version "2026-01-01")
+  :version "ql-2024-10-12"))
+("trivial-gray-streams" .
+ (:class qlot/source/ql:source-ql
+  :initargs (:%version "2026-01-01")
+  :version "ql-2024-10-12"))
+("ls-compat" .
+ (:class qlot/source/git:source-git
+  :initargs (:remote-url "https://github.com/lambda-symbolics/ls-compat.git" :ref "dd088a1c46a0ecff0adf47055be2cf94a399623c")
+  :version "git-dd088a1c46a0ecff0adf47055be2cf94a399623c"))
+("ls-flock" .
+ (:class qlot/source/git:source-git
+  :initargs (:remote-url "https://github.com/lambda-symbolics/ls-flock.git" :ref "4c69de24b6da0b5e8749159049abe8424a9a3e7e")
+  :version "git-4c69de24b6da0b5e8749159049abe8424a9a3e7e"))
+("sexp-config" .
+ (:class qlot/source/git:source-git
+  :initargs (:remote-url "https://github.com/lambda-symbolics/sexp-config.git" :ref "e32f763ede30334b77426bdefc3351e5fd95a795")
+  :version "git-e32f763ede30334b77426bdefc3351e5fd95a795"))
+("sexp-store" .
+ (:class qlot/source/git:source-git
+  :initargs (:remote-url "https://github.com/lambda-symbolics/sexp-store.git" :ref "a3477de4ae3ae08bd3c05ee241e910fa0ba8cd7f")
+  :version "git-a3477de4ae3ae08bd3c05ee241e910fa0ba8cd7f"))

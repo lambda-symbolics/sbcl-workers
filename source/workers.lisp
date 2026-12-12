@@ -2,62 +2,66 @@
 
 (defclass sbcl-worker ()
   ((environment
-    :initarg :environment
-    :accessor worker--environment
-    :type sbcl-worker-environment
+    :initarg       :environment
+    :accessor      worker--environment
+    :type          sbcl-worker-environment
     :documentation "The host paths and runtime settings used by the worker.")
    (name
-    :initarg :name
-    :reader sbcl-worker-name
-    :type string
+    :initarg       :name
+    :reader        sbcl-worker-name
+    :type          string
     :documentation "The stable name used to route requests.")
    (image-identifier
-    :initarg :image-identifier
-    :reader sbcl-worker-used-image-identifier
-    :accessor worker--image-identifier
-    :type string
+    :initarg       :image-identifier
+    :reader        sbcl-worker-used-image-identifier
+    :accessor      worker--image-identifier
+    :type          string
     :documentation "The pristine or saved image used at process start.")
    (core-pathname
-    :initarg :core-pathname
-    :initform nil
-    :reader sbcl-worker-core-pathname
-    :accessor worker--core-pathname
-    :type (or null pathname)
+    :initarg       :core-pathname
+    :initform      nil
+    :reader        sbcl-worker-core-pathname
+    :accessor      worker--core-pathname
+    :type          (or null pathname)
     :documentation "The compatible saved core, or NIL for a pristine worker.")
    (process
-    :initform nil
-    :accessor worker--process
-    :type t
+    :initform      nil
+    :accessor      worker--process
+    :type          t
     :documentation "The active UIOP process info, or NIL.")
    (input
-    :initform nil
-    :accessor worker--input
-    :type (or null stream)
+    :initform      nil
+    :accessor      worker--input
+    :type          (or null stream)
     :documentation "The worker's request stream.")
    (output
-    :initform nil
-    :accessor worker--output
-    :type (or null stream)
+    :initform      nil
+    :accessor      worker--output
+    :type          (or null stream)
     :documentation "The worker's response stream.")
    (next-request-id
-    :initform 1
-    :accessor worker--next-request-id
-    :type integer
+    :initform      1
+    :accessor      worker--next-request-id
+    :type          integer
     :documentation "The next protocol request identifier.")
    (lock
-    :initform (make-recursive-lock "SBCL worker")
-    :reader worker--lock
+    :initform      (make-recursive-lock "SBCL worker")
+    :reader        worker--lock
     :documentation "The recursive lock serializing protocol and lifecycle changes."))
   (:documentation "One named persistent, heap-isolated SBCL process."))
 
 (defun sbcl-worker-name-p (value)
-  "Return true when VALUE is safe as one named worker."
+  "Return true when VALUE is safe as one named worker.
+
+Names only route requests, so periods may separate their parts, as in
+project.tests, but a name never consists of periods alone."
   (and (worker--non-empty-string-p value)
        (<= (length value) 80)
        (every (lambda (character)
                 (or (alphanumericp character)
-                    (find character "-_")))
+                    (find character "-_.")))
               value)
+       (notevery (lambda (character) (char= character #\.)) value)
        t))
 
 (defun worker--validate-name (name)
@@ -65,20 +69,20 @@
   (unless (sbcl-worker-name-p name)
     (worker--signal-error
      (format nil
-             "Invalid SBCL worker name ~S. Use 1 to 80 letters, digits, hyphens, or underscores."
+             "Invalid SBCL worker name ~S. Use 1 to 80 letters, digits, hyphens, underscores, or periods."
              name)
      :operation :workers
-     :stage :name))
+     :stage     :name))
   name)
 
 (defun worker--create-record
     (environment &key name image-identifier core-pathname)
   "Create a stopped worker record with an already resolved CORE-PATHNAME."
   (make-instance 'sbcl-worker
-                 :environment environment
-                 :name name
+                 :environment      environment
+                 :name             name
                  :image-identifier image-identifier
-                 :core-pathname core-pathname))
+                 :core-pathname    core-pathname))
 
 (defun sbcl-worker-create
     (environment
@@ -96,13 +100,13 @@
        (format nil "SBCL worker image ~A is incompatible with this runtime."
                image-identifier)
        :operation :start
-       :pathname (sbcl-worker-image-manifest-pathname image)
-       :stage :compatibility))
+       :pathname  (sbcl-worker-image-manifest-pathname image)
+       :stage     :compatibility))
     (worker--create-record
      environment
-     :name name
+     :name             name
      :image-identifier image-identifier
-     :core-pathname (and image (sbcl-worker-image-core-pathname image)))))
+     :core-pathname    (and image (sbcl-worker-image-core-pathname image)))))
 
 (defun sbcl-worker-running-p (worker)
   "Return true when WORKER has a live subprocess."
@@ -122,7 +126,7 @@
 (defun worker--handshake-p (worker form)
   "Return true when FORM is the exact expected handshake for WORKER."
   (let* ((environment (worker--environment worker))
-         (properties (and (listp form) (rest form))))
+         (properties  (and (listp form) (rest form))))
     (and properties
          (eq (first form) (worker-environment--protocol-tag environment))
          (= (or (getf properties :version) 0)
@@ -149,27 +153,27 @@
 
 (defclass worker-error-relay ()
   ((forward
-    :initarg :forward
-    :reader worker-error-relay--forward
-    :type stream
+    :initarg       :forward
+    :reader        worker-error-relay--forward
+    :type          stream
     :documentation "The host stream receiving every forwarded line.")
    (lock
-    :initform (make-lock "SBCL worker error relay")
-    :reader worker-error-relay--lock
+    :initform      (make-lock "SBCL worker error relay")
+    :reader        worker-error-relay--lock
     :documentation "The lock guarding the retained boot output.")
    (retained
-    :initform (make-string-output-stream)
-    :accessor worker-error-relay--retained
-    :type (or null stream)
+    :initform      (make-string-output-stream)
+    :accessor      worker-error-relay--retained
+    :type          (or null stream)
     :documentation "The boot error output so far, or NIL once booted.")
    (retained-length
-    :initform 0
-    :accessor worker-error-relay--retained-length
-    :type integer
+    :initform      0
+    :accessor      worker-error-relay--retained-length
+    :type          integer
     :documentation "The characters written to the retained output.")
    (thread
-    :initform nil
-    :accessor worker-error-relay--thread
+    :initform      nil
+    :accessor      worker-error-relay--thread
     :documentation "The thread draining the worker's error stream."))
   (:documentation "The drain of one worker process's error output."))
 
@@ -180,13 +184,20 @@
           (make-thread
            (lambda ()
              (unwind-protect
-                  (loop for line = (ignore-errors (read-line stream nil nil))
+                  (loop for line = (handler-case (read-line stream nil nil)
+                                     (stream-error ()
+                                       nil))
                         while line
                         do (worker--error-relay-retain relay line)
-                           (ignore-errors
-                            (write-line line forward)
-                            (force-output forward)))
-               (ignore-errors (close stream))))
+                           (handler-case
+                               (progn
+                                 (write-line line forward)
+                                 (force-output forward))
+                             (stream-error ()
+                               nil)))
+               (handler-case (close stream)
+                 (stream-error ()
+                   nil))))
            :name "SBCL worker error relay"))
     relay))
 
@@ -223,9 +234,9 @@
     (worker--wait-until (lambda () (not (thread-alive-p thread)))))
   (with-lock-held ((worker-error-relay--lock relay))
     (let* ((retained (worker-error-relay--retained relay))
-           (output (and retained
-                        (string-trim '(#\Newline #\Return #\Space)
-                                     (get-output-stream-string retained)))))
+           (output   (and retained
+                          (string-trim '(#\Newline #\Return #\Space)
+                                       (get-output-stream-string retained)))))
       (and output
            (plusp (length output))
            (worker--bounded-string
@@ -262,10 +273,10 @@ status and the error output it wrote while booting."
                     (worker--command worker)
                     :directory
                     (sbcl-worker-environment-working-directory environment)
-                    :input :stream
-                    :output :stream
+                    :input        :stream
+                    :output       :stream
                     :error-output :stream
-                    :wait nil))
+                    :wait         nil))
                  (relay
                    (worker--error-relay-start
                     (uiop:process-info-error-output process)
@@ -278,12 +289,12 @@ status and the error output it wrote while booting."
                        (worker--signal-error
                         (worker--early-exit-message process relay)
                         :operation :start
-                        :stage :handshake))
+                        :stage     :handshake))
                      (let* ((*read-eval* nil)
-                            (form (handler-case
-                                      (read-from-string line)
-                                    (error ()
-                                      nil))))
+                            (form        (handler-case
+                                             (read-from-string line)
+                                           (error ()
+                                             nil))))
                        (when (and (listp form)
                                   (eq (first form)
                                       (worker-environment--protocol-tag
@@ -292,7 +303,7 @@ status and the error output it wrote while booting."
                            (worker--signal-error
                             "The SBCL worker reported the wrong protocol or image identity."
                             :operation :start
-                            :stage :handshake))
+                            :stage     :handshake))
                          (worker--error-relay-booted relay)
                          (return)))))
         (sbcl-worker-error (condition)
@@ -303,26 +314,30 @@ status and the error output it wrote while booting."
           (worker--signal-error
            (format nil "Could not start the SBCL worker: ~A" condition)
            :operation :start
-           :stage :launch
-           :cause condition)))))
+           :stage     :launch
+           :cause     condition)))))
   worker)
 
 (defun worker--cleanup-process (process input output)
   "Terminate detached PROCESS and close its protocol streams."
   (when process
     (when (uiop:process-alive-p process)
+      ; mallet:suppress no-ignore-errors -- best-effort cleanup of a process that may already be gone
       (ignore-errors (uiop:terminate-process process :urgent t)))
+    ; mallet:suppress no-ignore-errors -- best-effort cleanup of a process that may already be gone
     (ignore-errors (uiop:wait-process process)))
   (dolist (stream (list input output))
     (when (and stream (open-stream-p stream))
-      (ignore-errors (close stream))))
+      (handler-case (close stream)
+        (stream-error ()
+          nil))))
   nil)
 
 (defun worker--detach-process (worker)
   "Detach WORKER's process state and return its process and protocol streams."
   (let ((process (worker--process worker))
-        (input (worker--input worker))
-        (output (worker--output worker)))
+        (input   (worker--input worker))
+        (output  (worker--output worker)))
     (setf (worker--process worker) nil
           (worker--input worker) nil
           (worker--output worker) nil
@@ -384,7 +399,7 @@ old process reaping or stream cleanup."
                  directory
                  (or (getf properties :message) "unknown worker failure"))
          :operation :change-working-directory
-         :pathname directory))))
+         :pathname  directory))))
   (setf (worker--environment worker) environment)
   worker)
 
@@ -393,18 +408,18 @@ old process reaping or stream cleanup."
 
 (defclass sbcl-worker-pool ()
   ((environment
-    :initarg :environment
-    :accessor sbcl-worker-pool-environment
-    :type sbcl-worker-environment
+    :initarg       :environment
+    :accessor      sbcl-worker-pool-environment
+    :type          sbcl-worker-environment
     :documentation "The paths and settings shared by managed workers.")
    (workers
-    :initform (make-hash-table :test #'equal)
-    :reader worker-pool--workers
-    :type hash-table
+    :initform      (make-hash-table :test #'equal)
+    :reader        worker-pool--workers
+    :type          hash-table
     :documentation "Named workers mapped to their process managers.")
    (lock
-    :initform (make-lock "SBCL worker pool")
-    :reader worker-pool--lock
+    :initform      (make-lock "SBCL worker pool")
+    :reader        worker-pool--lock
     :documentation "The lock serializing creation, reset, and removal."))
   (:documentation "A manager for independent named persistent SBCL workers."))
 
@@ -435,7 +450,7 @@ old process reaping or stream cleanup."
              (worker
                (sbcl-worker-create
                 (sbcl-worker-pool-environment pool)
-                :name name
+                :name             name
                 :image-identifier image-identifier)))
         (setf (gethash name (worker-pool--workers pool)) worker)
         (handler-case
@@ -483,7 +498,7 @@ old process reaping or stream cleanup."
   "Move every worker in POOL to ENVIRONMENT with all-or-rollback semantics."
   (with-lock-held ((worker-pool--lock pool))
     (let ((previous (sbcl-worker-pool-environment pool))
-          (changed nil))
+          (changed  nil))
       (handler-case
           (progn
             (maphash
@@ -537,32 +552,42 @@ old process reaping or stream cleanup."
 
 ;;;; -- Portable Requests and Image Snapshots --
 
+(defgeneric worker--request-allowed (worker)
+  (:documentation "Check optional protocol admission before acquiring WORKER's lock.")
+  (:method ((worker sbcl-worker)) (declare (ignore worker)) t))
+
+(defgeneric worker--read-response (worker request-id)
+  (:documentation "Read the response, allowing optional correlated host exchanges.")
+  (:method ((worker sbcl-worker) request-id)
+    (declare (ignore request-id))
+    (let ((*read-eval* nil)) (read (worker--output worker) t nil))))
+
 (defun sbcl-worker-request (worker operation arguments)
   "Send OPERATION and portable ARGUMENTS to WORKER and return its response."
-  (with-lock-held ((worker--lock worker))
+  (worker--request-allowed worker)
+  (with-recursive-lock-held ((worker--lock worker))
     (sbcl-worker-start worker)
     (let* ((request-id (worker--next-request-id worker))
-           (request (list :request
-                          :id request-id
-                          :operation operation
-                          :arguments arguments)))
+           (request    (list :request
+                             :id request-id
+                             :operation operation
+                             :arguments arguments)))
       (incf (worker--next-request-id worker))
       (handler-case
           (progn
             (let ((*print-readably* t)
-                  (*print-circle* t))
+                  (*print-circle*   t))
               (prin1 request (worker--input worker))
               (terpri (worker--input worker))
               (finish-output (worker--input worker)))
-            (let ((*read-eval* nil)
-                  (response (read (worker--output worker) t nil)))
+            (let ((response (worker--read-response worker request-id)))
               (unless (and (listp response)
                            (eq (first response) :response)
                            (= (or (getf (rest response) :id) -1) request-id))
                 (worker--signal-error
                  "The SBCL worker returned an invalid response."
                  :operation operation
-                 :stage :response))
+                 :stage     :response))
               response))
         (sbcl-worker-error (condition)
           (sbcl-worker-stop worker)
@@ -572,17 +597,17 @@ old process reaping or stream cleanup."
           (worker--signal-error
            (format nil "The SBCL worker protocol failed: ~A" condition)
            :operation operation
-           :stage :protocol
-           :cause condition))))))
+           :stage     :protocol
+           :cause     condition))))))
 
 (defun worker--probe-core (environment identifier core-pathname)
   "Boot unpublished CORE-PATHNAME and verify its protocol and identity."
   (let ((probe
           (worker--create-record
            environment
-           :name "image-probe"
+           :name             "image-probe"
            :image-identifier identifier
-           :core-pathname core-pathname)))
+           :core-pathname    core-pathname)))
     (unwind-protect
          (let ((response
                  (sbcl-worker-request probe :eval '(:forms ("(+ 20 22)")))))
@@ -591,8 +616,8 @@ old process reaping or stream cleanup."
              (worker-image--signal-error
               "The unpublished SBCL worker image failed its protocol probe."
               :operation :save-image
-              :pathname core-pathname
-              :stage :probe)))
+              :pathname  core-pathname
+              :stage     :probe)))
       (sbcl-worker-stop probe)))
   nil)
 
@@ -604,24 +629,24 @@ old process reaping or stream cleanup."
     (worker-image--signal-error
      "A saved SBCL worker image needs a non-empty note of at most 4000 characters."
      :operation :save-image
-     :stage :manifest))
+     :stage     :manifest))
   (let* ((directory (worker-image--directory environment identifier))
          (staging
            (sbcl-worker-image-staging-directory environment identifier))
-         (core (merge-pathnames "worker.core" staging)))
+         (core      (merge-pathnames "worker.core" staging)))
     (when (probe-file directory)
       (worker-image--signal-error
        (format nil "SBCL worker image ~A already exists." identifier)
        :operation :save-image
-       :pathname directory
-       :stage :publish))
+       :pathname  directory
+       :stage     :publish))
     (ensure-directories-exist core)
     (unwind-protect
          (let ((response
                  (sbcl-worker-request
                   worker
                   :save-image
-                  (list :pathname (namestring core)
+                  (list :pathname   (namestring core)
                         :identifier identifier))))
            (unless (eq (getf (rest response) :status) :ok)
              (worker-image--signal-error
@@ -630,8 +655,8 @@ old process reaping or stream cleanup."
                       (or (getf (rest response) :message)
                           "unknown worker failure"))
               :operation :save-image
-              :pathname core
-              :stage :save))
+              :pathname  core
+              :stage     :save))
            (let ((restarting-p (getf (rest response) :restarting-p)))
              (when restarting-p
                (worker--await-save-exit worker core))
@@ -639,9 +664,9 @@ old process reaping or stream cleanup."
              (let ((image
                      (worker-image--publish-saved-core
                       environment
-                      :identifier identifier
+                      :identifier        identifier
                       :parent-identifier (sbcl-worker-used-image-identifier worker)
-                      :note note
+                      :note              note
                       :staging-directory staging)))
                (when restarting-p
                  ;; The worker exited to save its heap; it continues from
@@ -651,7 +676,7 @@ old process reaping or stream cleanup."
                image)))
       (when (uiop:directory-exists-p staging)
         (uiop:delete-directory-tree staging
-                                    :validate t
+                                    :validate          t
                                     :if-does-not-exist :ignore)))))
 
 (defun worker--await-save-exit (worker core)
@@ -662,14 +687,15 @@ response. The exit is the completion signal, so this reaps the process and
 requires the unpublished core to exist."
   (let ((process (worker--process worker)))
     (when process
+      ; mallet:suppress no-ignore-errors -- the check for CORE below reports a failed save
       (ignore-errors (uiop:wait-process process))))
   (sbcl-worker-stop worker)
   (unless (probe-file core)
     (worker-image--signal-error
      "The SBCL worker exited without saving its image."
      :operation :save-image
-     :pathname core
-     :stage :save))
+     :pathname  core
+     :stage     :save))
   nil)
 
 (defun worker--adopt-image (worker image)
@@ -685,12 +711,15 @@ requires the unpublished core to exist."
   "Detach inherited process descriptors without signaling the subprocess."
   (dolist (stream (list (worker--input worker) (worker--output worker)))
     (when (and stream (open-stream-p stream))
-      (ignore-errors (close stream))))
+      (handler-case (close stream)
+        (stream-error ()
+          nil))))
   (setf (worker--process worker) nil
         (worker--input worker) nil
         (worker--output worker) nil
         (worker--next-request-id worker) 1)
   nil)
+
 
 ;;;; -- Worker Managers --
 
@@ -725,9 +754,11 @@ requires the unpublished core to exist."
   (worker--signal-error (apply #'format nil control arguments) :operation operation))
 
 (defmethod sbcl-worker-manager-worker ((manager sbcl-worker-pool) (name string))
+  "Return pool worker NAME, starting it when needed."
   (sbcl-worker-pool-worker manager name))
 
 (defmethod sbcl-worker-manager-worker ((manager sbcl-worker) (name string))
+  "Return the single worker MANAGER when NAME is its own name."
   (unless (string= name (sbcl-worker-name manager))
     (worker-manager--refuse :worker "This single SBCL worker provides only its own worker ~A."
                             (sbcl-worker-name manager)))
@@ -735,76 +766,95 @@ requires the unpublished core to exist."
 
 (defmethod sbcl-worker-manager-start
     ((manager sbcl-worker-pool) (name string) image-identifier)
+  "Start pool worker NAME from IMAGE-IDENTIFIER, or return it when live."
   (sbcl-worker-pool-start manager name image-identifier))
 
 (defmethod sbcl-worker-manager-start ((manager sbcl-worker) (name string) image-identifier)
+  "Refuse to start a named worker, because a single worker has no pool."
   (declare (ignore name image-identifier))
   (worker-manager--refuse :start "Starting a named worker requires an SBCL worker pool."))
 
 (defmethod sbcl-worker-manager-reset
     ((manager sbcl-worker-pool) (name string) (image-identifier string))
+  "Replace pool worker NAME with a fresh process from IMAGE-IDENTIFIER."
   (sbcl-worker-pool-reset manager name image-identifier))
 
 (defmethod sbcl-worker-manager-reset
     ((manager sbcl-worker) (name string) (image-identifier string))
+  "Restart the single worker MANAGER when NAME and IMAGE-IDENTIFIER are its own."
   (unless (and (string= name (sbcl-worker-name manager))
                (string= image-identifier (sbcl-worker-used-image-identifier manager)))
     (worker-manager--refuse :reset "A single SBCL worker cannot switch its name or image."))
   (sbcl-worker-reset manager))
 
 (defmethod sbcl-worker-manager-stop-worker ((manager sbcl-worker-pool) (name string))
+  "Stop and forget pool worker NAME."
   (sbcl-worker-pool-stop manager name))
 
 (defmethod sbcl-worker-manager-stop-worker ((manager sbcl-worker) (name string))
+  "Refuse to stop a named worker, because a single worker has no pool."
   (declare (ignore name))
   (worker-manager--refuse :stop "Stopping a named worker requires an SBCL worker pool."))
 
 (defmethod sbcl-worker-manager-stop ((manager sbcl-worker-pool))
+  "Stop every worker in the pool MANAGER."
   (sbcl-worker-pool-stop-all manager))
 
 (defmethod sbcl-worker-manager-stop ((manager sbcl-worker))
+  "Stop the single worker MANAGER."
   (sbcl-worker-stop manager))
 
 (defmethod sbcl-worker-manager-change-working-directory
     ((manager sbcl-worker-pool) (environment sbcl-worker-environment))
+  "Move the pool's current and future workers to ENVIRONMENT's directory."
   (sbcl-worker-pool-change-working-directory manager environment))
 
 (defmethod sbcl-worker-manager-change-working-directory
     ((manager sbcl-worker) (environment sbcl-worker-environment))
+  "Move the single worker MANAGER to ENVIRONMENT's directory."
   (sbcl-worker-change-working-directory manager environment))
 
 (defmethod sbcl-worker-manager-render ((manager sbcl-worker-pool))
+  "Return a listing of the pool's workers and their images."
   (sbcl-worker-pool-render manager))
 
 (defmethod sbcl-worker-manager-render ((manager sbcl-worker))
+  "Refuse to list named workers, because a single worker has no pool."
   (worker-manager--refuse :workers "Listing named workers requires an SBCL worker pool."))
 
 ;;; Without a manager there is nothing to stop or move, and nothing to use.
 
 (defmethod sbcl-worker-manager-stop ((manager null))
+  "Do nothing, because there is no worker to stop."
   nil)
 
 (defmethod sbcl-worker-manager-change-working-directory ((manager null) environment)
+  "Do nothing, because there is no worker to move."
   (declare (ignore environment))
   nil)
 
 (defmethod sbcl-worker-manager-worker ((manager null) name)
+  "Signal that no worker manager is available."
   (declare (ignore name))
   (worker-manager--refuse :worker "No SBCL worker manager is available."))
 
 (defmethod sbcl-worker-manager-start ((manager null) name image-identifier)
+  "Signal that no worker manager is available."
   (declare (ignore name image-identifier))
   (worker-manager--refuse :start "No SBCL worker manager is available."))
 
 (defmethod sbcl-worker-manager-reset ((manager null) name image-identifier)
+  "Signal that no worker manager is available."
   (declare (ignore name image-identifier))
   (worker-manager--refuse :reset "No SBCL worker manager is available."))
 
 (defmethod sbcl-worker-manager-stop-worker ((manager null) name)
+  "Signal that no worker manager is available."
   (declare (ignore name))
   (worker-manager--refuse :stop "No SBCL worker manager is available."))
 
 (defmethod sbcl-worker-manager-render ((manager null))
+  "Signal that no worker manager is available."
   (worker-manager--refuse :workers "No SBCL worker manager is available."))
 
 (defun sbcl-worker-manager-detach-inherited-processes (manager)

@@ -32,7 +32,7 @@ it once the response announcing the restart has been flushed.")
     (worker--signal-error
      "The SBCL worker runtime configuration is invalid."
      :operation :runtime
-     :stage :configuration))
+     :stage     :configuration))
   (setf *worker-evaluation-package-name* evaluation-package
         *worker-protocol-tag* protocol-tag
         *worker-protocol-version* protocol-version
@@ -45,9 +45,9 @@ it once the response announcing the restart has been flushed.")
   (worker--bounded-string
    (write-to-string value
                     :readably nil
-                    :circle t
-                    :level 10
-                    :length 100)))
+                    :circle   t
+                    :level    10
+                    :length   100)))
 
 (defvar *worker-capture-stream* nil
   "The stream collecting the current request's output, bound per request.")
@@ -55,7 +55,7 @@ it once the response announcing the restart has been flushed.")
 (defun worker--capture-evaluation (function)
   "Evaluate FUNCTION and render its values inside the request's I/O bindings."
   (let ((result-values
-          (let ((*package* (worker--evaluation-package))
+          (let ((*package*      (worker--evaluation-package))
                 (*print-circle* nil))
             (multiple-value-list (funcall function)))))
     (values (mapcar #'sbcl-worker-render-value result-values)
@@ -99,7 +99,7 @@ the form count, so a failure response can say which form failed."
 (defun worker--system-source-pathname (system &optional required-p)
   "Return SYSTEM's canonical ASDF definition pathname when it has one."
   (let* ((definition (asdf:find-system system nil))
-         (source (and definition (asdf:system-source-file definition))))
+         (source     (and definition (asdf:system-source-file definition))))
     (cond
       (source
        (truename source))
@@ -126,7 +126,7 @@ the form count, so a failure response can say which form failed."
                  "ASDF resolved system ~A from ~A instead of requested ~A."
                  system actual expected)
          :operation :load-system
-         :pathname expected))
+         :pathname  expected))
       actual)))
 
 (defun worker--load-system (system &optional asd-pathname)
@@ -190,23 +190,32 @@ the form count, so a failure response can say which form failed."
      (sb-debug:print-backtrace :stream stream :count 20))
    :limit 6000))
 
+(defgeneric worker--invoke-request (operation arguments request-id &key input output)
+  (:documentation "Dispatch a request with the original protocol streams for optional callbacks.")
+  (:method (operation arguments request-id &key input output)
+    (declare (ignore request-id input output))
+    (worker--dispatch operation arguments)))
+
 (defun sbcl-worker-handle-request (request)
   "Execute one portable worker REQUEST and return a protocol response."
-  ;; Isolate the transport through evaluation, value printing and error reports.
-  (let* ((request-id (getf (rest request) :id))
-         (operation (getf (rest request) :operation))
-         (arguments (getf (rest request) :arguments))
+  ;; Only the callback protocol uses the original streams. User I/O stays
+  ;; isolated through evaluation, result printing and error reports.
+  (let* ((request-id              (getf (rest request) :id))
+         (operation               (getf (rest request) :operation))
+         (arguments               (getf (rest request) :arguments))
+         (input                   *standard-input*)
+         (output                  *standard-output*)
          (*worker-capture-stream* (make-instance 'worker-capture-stream))
-         (*standard-input* (make-string-input-stream ""))
-         (*standard-output* *worker-capture-stream*)
-         (*error-output* *worker-capture-stream*)
-         (*trace-output* *worker-capture-stream*)
-         (*terminal-io* (make-two-way-stream *standard-input* *standard-output*))
-         (*query-io* *terminal-io*)
-         (*debug-io* *terminal-io*)
-         (*print-readably* nil)
-         (signaled nil)
-         (failed-position nil))
+         (*standard-input*        (make-string-input-stream ""))
+         (*standard-output*       *worker-capture-stream*)
+         (*error-output*          *worker-capture-stream*)
+         (*trace-output*          *worker-capture-stream*)
+         (*terminal-io*           (make-two-way-stream *standard-input* *standard-output*))
+         (*query-io*              *terminal-io*)
+         (*debug-io*              *terminal-io*)
+         (*print-readably*        nil)
+         (signaled                nil)
+         (failed-position         nil))
     (handler-case
         (multiple-value-bind (result-values output)
             ;; Record the backtrace where each error is signaled, before any
@@ -214,12 +223,13 @@ the form count, so a failure response can say which form failed."
             (handler-bind ((error (lambda (condition)
                                     (setf signaled
                                           (cons condition
+                                                ; mallet:suppress no-ignore-errors -- a failed backtrace must not replace the request's error
                                                 (or (ignore-errors
                                                      (worker--condition-backtrace))
                                                     ""))
                                           failed-position
                                           *worker-form-position*))))
-              (worker--dispatch operation arguments))
+              (worker--invoke-request operation arguments request-id :input input :output output))
           (append (list :response
                         :id request-id
                         :status :ok
@@ -230,16 +240,16 @@ the form count, so a failure response can say which form failed."
       (error (condition)
         (append (list :response
                       :id request-id
-                      :status :error
+                      :status         :error
                       :condition-type (string (type-of condition))
-                      :message (worker--condition-message condition)
-                      :output (worker--captured-output *worker-capture-stream*)
-                      :backtrace (if (eq (car signaled) condition)
-                                     (cdr signaled)
-                                     (worker--condition-backtrace)))
-                (when (and failed-position (eq (car signaled) condition))
-                  (list :form-index (car failed-position)
-                        :form-count (cdr failed-position))))))))
+                      :message        (worker--condition-message condition)
+                      :output         (worker--captured-output *worker-capture-stream*)
+                      :backtrace      (if (eq (first signaled) condition)
+                                          (rest signaled)
+                                          (worker--condition-backtrace)))
+                (when (and failed-position (eq (first signaled) condition))
+                  (list :form-index (first failed-position)
+                        :form-count (rest failed-position))))))))
 
 (defun worker--condition-message (condition)
   "Return CONDITION's report, or a description when the report itself fails."
@@ -247,6 +257,7 @@ the form count, so a failure response can say which form failed."
     (error (report-failure)
       (format nil "~A (its report failed: ~A)"
               (type-of condition)
+              ; mallet:suppress no-ignore-errors -- the message keeps the type name when this report fails too
               (ignore-errors (princ-to-string report-failure))))))
 
 (defun worker--write-packet (form)
@@ -255,12 +266,18 @@ the form count, so a failure response can say which form failed."
 Only transport printing is readable; requests evaluate with ordinary printer
 settings, so printing a condition or other unreadable object in user code works."
   (let ((*print-readably* t)
-        (*print-pretty* nil)
-        (*print-circle* t))
+        (*print-pretty*   nil)
+        (*print-circle*   t))
     (prin1 form))
   (terpri)
   (finish-output)
   nil)
+
+(defgeneric worker--emit-response (operation arguments response)
+  (:documentation "Emit an ordinary or optional protocol response.")
+  (:method (operation arguments response)
+    (declare (ignore operation arguments))
+    (worker--write-packet response)))
 
 (defun sbcl-worker-main
     (&key
@@ -271,14 +288,14 @@ settings, so printing a condition or other unreadable object in user code works.
          *worker-source-root-environment-variable*))
   "Run the worker's line-oriented readable S-expression protocol until EOF."
   (sbcl-worker-runtime-configure
-   :evaluation-package evaluation-package
-   :protocol-tag protocol-tag
-   :protocol-version protocol-version
+   :evaluation-package               evaluation-package
+   :protocol-tag                     protocol-tag
+   :protocol-version                 protocol-version
    :source-root-environment-variable source-root-environment-variable)
   (let ((*package* (worker--evaluation-package)))
     (worker--write-packet (list *worker-protocol-tag*
                                 :version *worker-protocol-version*
-                                :image *worker-image-identifier*))
+                                :image   *worker-image-identifier*))
     (loop for request = (let ((*read-eval* nil))
                           (read *standard-input* nil :end))
           until (eq request :end)
@@ -287,10 +304,14 @@ settings, so printing a condition or other unreadable object in user code works.
                          (sbcl-worker-handle-request request)
                          (list :response
                                :id nil
-                               :status :error
-                               :message "Malformed worker request."
+                               :status    :error
+                               :message   "Malformed worker request."
                                :backtrace ""))))
-               (worker--write-packet response)
+               (let ((properties (when (and (consp request)
+                                            (eq (first request) :request))
+                                   (rest request))))
+                 (worker--emit-response (getf properties :operation)
+                                        (getf properties :arguments) response))
                (let ((pending *worker-pending-save*))
                  (when pending
                    ;; Clear it before saving: the saved heap must not carry
