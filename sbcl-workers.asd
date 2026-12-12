@@ -7,6 +7,7 @@
   :depends-on (#:bordeaux-threads
                #:ls-compat/posix
                #:sexp-store
+               #:trivial-gray-streams
                #+sbcl #:sb-posix)
   :components ((:module "source"
                 :serial t
@@ -15,6 +16,7 @@
                              (:file "environment")
                              (:file "images")
                              (:file "worker-source")
+                             (:file "capture")
                              (:file "runtime")
                              (:file "runtime-fork" :if-feature (:not :win32))
                              (:file "runtime-restart" :if-feature :win32)

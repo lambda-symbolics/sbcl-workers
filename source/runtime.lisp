@@ -49,9 +49,6 @@ it once the response announcing the restart has been flushed.")
                     :level 10
                     :length 100)))
 
-(defparameter *worker-output-character-limit* 12000
-  "The most captured output characters one worker response carries.")
-
 (defvar *worker-capture-stream* nil
   "The stream collecting the current request's output, bound per request.")
 
@@ -63,11 +60,6 @@ it once the response announcing the restart has been flushed.")
             (multiple-value-list (funcall function)))))
     (values (mapcar #'sbcl-worker-render-value result-values)
             (worker--captured-output *worker-capture-stream*))))
-
-(defun worker--captured-output (stream)
-  "Return the bounded output collected so far by string output STREAM."
-  (worker--bounded-string (get-output-stream-string stream)
-                          :limit *worker-output-character-limit*))
 
 (defvar *worker-form-position* nil
   "The one-based index and count of the form being read or evaluated, or NIL.")
@@ -204,7 +196,7 @@ the form count, so a failure response can say which form failed."
   (let* ((request-id (getf (rest request) :id))
          (operation (getf (rest request) :operation))
          (arguments (getf (rest request) :arguments))
-         (*worker-capture-stream* (make-string-output-stream))
+         (*worker-capture-stream* (make-instance 'worker-capture-stream))
          (*standard-input* (make-string-input-stream ""))
          (*standard-output* *worker-capture-stream*)
          (*error-output* *worker-capture-stream*)

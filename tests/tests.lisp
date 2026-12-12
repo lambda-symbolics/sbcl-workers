@@ -642,6 +642,23 @@
 
 (defun test-output-bounds ()
   "Test long evaluation output keeps its head and tail around a marker."
+  (dolist (limit '(0 1 2 7 8 20 21 22))
+    (let ((sbcl-workers::*worker-output-character-limit* limit))
+      (dolist (ending '(":done" "(error \"interrupted\")"))
+        (let* ((forms (list "(write-char #\\a)"
+                            "(write-string \"-bcdefghijklmnop-\" t :start 1 :end 16)"
+                            "(write-sequence \"qrs\" *standard-output*)"
+                            "(write-char #\\t)" "(write-char #\\u)" ending))
+               (response (rest (sbcl-worker-handle-request
+                                (list :request :id 3 :operation :eval
+                                      :arguments (list :forms forms))))))
+          (test-assert (eq (getf response :status)
+                           (if (equal ending ":done") :ok :error))
+                       "mixed output reaches the final form")
+          (test-assert (equal (getf response :output)
+                              (sbcl-workers::worker--bounded-string
+                               "abcdefghijklmnopqrstu" :limit limit))
+                       "mixed writes keep both ends and the exact omission count")))))
   (let* ((response
            (sbcl-worker-handle-request
             '(:request :id 4 :operation :eval
