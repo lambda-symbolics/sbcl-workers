@@ -56,24 +56,13 @@ it once the response announcing the restart has been flushed.")
   "The stream collecting the current request's output, bound per request.")
 
 (defun worker--capture-evaluation (function)
-  "Call FUNCTION while capturing output, returning values and bounded output.
-
-Output goes to *WORKER-CAPTURE-STREAM* when a request bound one, so an error
-response can still carry what FUNCTION printed, such as compiler diagnostics.
-FUNCTION runs with the standard printer settings; readable printing applies
-only to the protocol transport."
-  (let* ((stream (or *worker-capture-stream* (make-string-output-stream)))
-         (result-values
-           (let ((*standard-output* stream)
-                 (*error-output* stream)
-                 (*trace-output* stream)
-                 (*debug-io* stream)
-                 (*package* (worker--evaluation-package))
-                 (*print-readably* nil)
-                 (*print-circle* nil))
-             (multiple-value-list (funcall function)))))
+  "Evaluate FUNCTION and render its values inside the request's I/O bindings."
+  (let ((result-values
+          (let ((*package* (worker--evaluation-package))
+                (*print-circle* nil))
+            (multiple-value-list (funcall function)))))
     (values (mapcar #'sbcl-worker-render-value result-values)
-            (worker--captured-output stream))))
+            (worker--captured-output *worker-capture-stream*))))
 
 (defun worker--captured-output (stream)
   "Return the bounded output collected so far by string output STREAM."
@@ -211,13 +200,21 @@ the form count, so a failure response can say which form failed."
 
 (defun sbcl-worker-handle-request (request)
   "Execute one portable worker REQUEST and return a protocol response."
-  (let ((request-id (getf (rest request) :id))
-        (operation (getf (rest request) :operation))
-        (arguments (getf (rest request) :arguments))
-        (*worker-capture-stream* (make-string-output-stream))
-        (*print-readably* nil)
-        (signaled nil)
-        (failed-position nil))
+  ;; Isolate the transport through evaluation, value printing and error reports.
+  (let* ((request-id (getf (rest request) :id))
+         (operation (getf (rest request) :operation))
+         (arguments (getf (rest request) :arguments))
+         (*worker-capture-stream* (make-string-output-stream))
+         (*standard-input* (make-string-input-stream ""))
+         (*standard-output* *worker-capture-stream*)
+         (*error-output* *worker-capture-stream*)
+         (*trace-output* *worker-capture-stream*)
+         (*terminal-io* (make-two-way-stream *standard-input* *standard-output*))
+         (*query-io* *terminal-io*)
+         (*debug-io* *terminal-io*)
+         (*print-readably* nil)
+         (signaled nil)
+         (failed-position nil))
     (handler-case
         (multiple-value-bind (result-values output)
             ;; Record the backtrace where each error is signaled, before any

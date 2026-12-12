@@ -457,6 +457,22 @@
                           (null (read-line stream nil nil)))
                      "the complete handshake fits on one physical line")))))
 
+(defun test-protocol-input ()
+  "Send two queued packets and check that user reads see EOF instead."
+  (let* ((input (format nil "~S~%~S~%"
+                        '(:request :id 1 :operation :eval
+                          :arguments (:forms ("(values (read nil nil :eof) (read *query-io* nil :eof))")))
+                        '(:request :id 2 :operation :eval :arguments (:forms ("42")))))
+         (output (with-input-from-string (*standard-input* input)
+                   (with-output-to-string (*standard-output*)
+                     (sbcl-workers:sbcl-worker-main)))))
+    (with-input-from-string (stream output)
+      (read stream) ; handshake
+      (test-assert (equal (getf (rest (read stream)) :values) '(":EOF" ":EOF"))
+                   "user input ends before any protocol data")
+      (test-assert (equal (getf (rest (read stream)) :values) '("42"))
+                   "the worker processes the next request"))))
+
 (defun test-form-sequences ()
   "Test several forms are read and evaluated in order and failures name their form."
   (let* ((root (test-root))
@@ -510,6 +526,16 @@
          (flet ((request (form)
                   "Evaluate FORM in the worker and return the response plist."
                   (rest (sbcl-worker-request worker :eval (list :forms (list form))))))
+           (let ((rendered
+                   (request "(progn
+                               (defclass worker-box () ())
+                               (defmethod print-object ((box worker-box) stream)
+                                 (format t \"printer note~%\")
+                                 (write-string \"box\" stream))
+                               (make-instance 'worker-box))")))
+             (test-assert (and (equal (getf rendered :values) '("box"))
+                               (search "printer note" (getf rendered :output)))
+                          "a custom printer's diagnostics go into the response"))
            (let ((printed (request "(progn (prin1 (make-condition 'simple-error :format-control \"unreadable\")) 7)")))
              (test-assert (and (eq (getf printed :status) :ok)
                                (equal (getf printed :values) '("7"))
@@ -711,6 +737,7 @@
   (test-worker-names)
   (test-runtime)
   (test-handshake-line)
+  (test-protocol-input)
   (test-output-bounds)
   (test-images)
   (test-pool)
