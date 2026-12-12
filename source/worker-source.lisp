@@ -15,14 +15,14 @@
        :operation :runtime
        :stage :configuration)))
 
-(defun worker--read-form (source &key (read-eval t))
+(defun worker--read-form (source &key (read-eval t) (package (worker--evaluation-package)))
   "Read exactly one Common Lisp form from SOURCE.
 
 Text after the first form that is not whitespace or a comment, including a
 stray closing parenthesis, is refused with the position where the first form
 ended and the start of the trailing text."
   (let ((*read-eval* read-eval)
-        (*package* (worker--evaluation-package))
+        (*package* package)
         (end-marker (cons nil nil)))
     (multiple-value-bind (form position)
         (read-from-string source t nil :preserve-whitespace t)

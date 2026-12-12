@@ -490,6 +490,17 @@
                                (equal (getf late :values) '("42"))
                                (search "late" (getf late :output)))
                           "a later form reads a package an earlier form created"))
+           (dolist (operation '(:eval :compile))
+             (let ((result (request operation
+                                    "(in-package #:sbcl-workers-test-late)"
+                                    "(defparameter *local-answer* 42)"
+                                    "(eq (symbol-package '*local-answer*) *package*)")))
+               (test-assert (equal (getf result :values) '("T"))
+                            "an unqualified definition uses the package selected earlier"))
+             (test-assert (equal (getf (request :eval "(eq *package* (find-package :cl-user))")
+                                       :values)
+                                 '("T"))
+                          "package selection is local to one request"))
            (let ((failed (request :eval
                                   "(defparameter *sequence-marker* 1)"
                                   "(error \"second form failed\")"

@@ -90,7 +90,7 @@ the form count, so a failure response can say which form failed."
         for index from 1
         for result = (let ((*worker-form-position* (cons index count)))
                        (multiple-value-list
-                        (funcall evaluator (worker--read-form source))))
+                        (funcall evaluator (worker--read-form source :package *package*))))
         finally (return (values-list result))))
 
 (defun worker--compile-and-call (form)
