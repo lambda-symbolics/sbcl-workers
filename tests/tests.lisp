@@ -441,6 +441,22 @@
       (uiop:delete-directory-tree root :validate t :if-does-not-exist :ignore)))
   nil)
 
+(defun test-handshake-line ()
+  "Read a long image handshake with the same line framing used during startup."
+  (let* ((identifier (make-string 80 :initial-element #\a))
+         (sbcl-workers::*worker-image-identifier* identifier)
+         (*print-pretty* t)
+         (*print-right-margin* 30)
+         (output (with-input-from-string (*standard-input* "")
+                   (with-output-to-string (*standard-output*)
+                     (sbcl-workers:sbcl-worker-main)))))
+    (with-input-from-string (stream output)
+      (let ((packet (read-from-string (read-line stream))))
+        (test-assert (and (eq (first packet) :sbcl-worker)
+                          (equal (getf (rest packet) :image) identifier)
+                          (null (read-line stream nil nil)))
+                     "the complete handshake fits on one physical line")))))
+
 (defun test-form-sequences ()
   "Test several forms are read and evaluated in order and failures name their form."
   (let* ((root (test-root))
@@ -694,6 +710,7 @@
   (test-source-recorded-project-file)
   (test-worker-names)
   (test-runtime)
+  (test-handshake-line)
   (test-output-bounds)
   (test-images)
   (test-pool)

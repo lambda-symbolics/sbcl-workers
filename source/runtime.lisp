@@ -266,6 +266,7 @@ the form count, so a failure response can say which form failed."
 Only transport printing is readable; requests evaluate with ordinary printer
 settings, so printing a condition or other unreadable object in user code works."
   (let ((*print-readably* t)
+        (*print-pretty* nil)
         (*print-circle* t))
     (prin1 form))
   (terpri)
